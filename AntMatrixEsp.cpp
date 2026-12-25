@@ -76,6 +76,8 @@ static void amHandleState(){
     o["rows"]    = s.rows;
     o["pool"]    = s.pool;
     o["taken"]   = amTakenByOthers(t);
+    o["blk"]     = amBlocked(t);
+    o["lost"]    = s.lost;
     o["want"]    = s.want;
     o["active"]  = s.active;
     o["manual"]  = s.manual;
@@ -201,7 +203,7 @@ static void amHandleSelect(){
     return;
   }
   if(!amSelect(trx, out)){
-    amSendError(409, "output not available");
+    amSendError(409, "output not available (held by another TRX or not allowed for the band)");
     return;
   }
   JsonDocument ok;

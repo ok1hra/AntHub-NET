@@ -37,6 +37,13 @@ const char SETUP_PAGE[] PROGMEM = R"SP(<!DOCTYPE html>
   <div class="muted" style="font-size:12px">Changes are applied after reboot.</div>
 </section>
 <section class="card">
+  <div class="hdr"><div class="title">TRX priority</div><span class="muted" style="font-size:12px">applied immediately</span></div>
+  <div class="wrap"><table class="mx pri"><thead><tr><th>TRX</th><th>Priority</th><th>When its antenna is taken over</th></tr></thead>
+  <tbody id="pri"></tbody></table></div>
+  <div class="muted" style="font-size:12px;margin-top:8px">TRX with higher priority takes over an antenna held by a lower one. Same priority = first come, first served, nobody takes over.<br>
+  The TRX that lost its antenna gets the output selected here. An output not allowed in the current band, or not free, means no antenna.</div>
+</section>
+<section class="card">
   <div class="hdr"><div class="title">TrxNet devices</div><span class="muted" style="font-size:12px">frequency source and DIN band-switch &ndash; applied immediately</span></div>
   <div class="tbar" style="margin-bottom:10px;font-size:13px"><span class="muted">Inputs:</span>
     <label><input type="checkbox" id="en0"> TRX1 enabled</label>
@@ -51,10 +58,27 @@ const char SETUP_PAGE[] PROGMEM = R"SP(<!DOCTYPE html>
 const $=id=>document.getElementById(id),F=['call','ip','mask','gw','dns','port','antId','prio0','prio1'];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function age(ms){if(ms===undefined)return'';const s=Math.round(ms/1000);return s<60?s+' s':s<3600?Math.round(s/60)+' min':Math.round(s/3600)+' h';}
-let devKey='',dev=null;
+let devKey='',dev=null,am=null,priKey='';
+function priUi(){
+  if(!am||!dev)return;
+  const key=JSON.stringify([dev.prio,dev.loss]);
+  if(key===priKey||$('pri').contains(document.activeElement))return;
+  priKey=key;
+  const op=(v,l,c)=>`<option value="${v}"${v===c?' selected':''}>${l}</option>`;
+  $('pri').innerHTML=dev.prio.map((p,t)=>{
+    let a='',l=op(-2,'next free antenna',dev.loss[t])+op(-1,'off (no antenna)',dev.loss[t]);
+    for(let i=1;i<=dev.prio.length;i++)a+=op(i,i+(i===1?' (highest)':''),p);
+    am.out.forEach((o,i)=>{if(!o.dis||i===dev.loss[t])l+=op(i,'#'+(i+1)+' '+esc(o.name)+(o.dis?' (disabled)':''),dev.loss[t]);});
+    return `<tr><td><b>${esc(am.trxName[t]||'TRX'+(t+1))}</b></td><td><select style="width:auto" data-t="${t}" data-k="prio">${a}</select></td>`+
+      `<td><select style="width:auto" data-t="${t}" data-k="loss">${l}</select></td></tr>`;
+  }).join('');
+}
+async function names(){try{const r=await fetch('/api/am/config');if(r.ok)am=await r.json();}catch(e){}}
 async function peers(){
   try{dev=await (await fetch('/api/peers')).json();}catch(e){return;}
   dev.en.forEach((v,t)=>{const c=$('en'+t);if(document.activeElement!==c)c.checked=v;});
+  if(!am)await names();
+  priUi();
   const rows=dev.peers.slice();
   [dev.trx1,dev.trx2,dev.din].forEach(n=>{if(n&&!rows.find(p=>p.name===n))rows.push({name:n,off:true});});
   const key=JSON.stringify([dev.trx1,dev.trx2,dev.din,rows.map(p=>[p.name,p.ip,p.port,p.hz,!!p.off])]);
@@ -84,6 +108,16 @@ $('devs').onclick=async e=>{
   const r=await fetch('/api/trxsrc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trx:t,name})});
   if(!r.ok){const j=await r.json().catch(()=>({}));alert(j.error||r.status);}
   devKey='';peers();
+};
+$('pri').onchange=async e=>{
+  const el=e.target,t=+el.dataset.t,v=k=>+$('pri').querySelector(`[data-t="${t}"][data-k="${k}"]`).value;
+  const b={trx:t,prio:v('prio'),loss:v('loss')};
+  el.blur();
+  try{
+    const r=await fetch('/api/trxprio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+    if(!r.ok){const j=await r.json().catch(()=>({}));alert(j.error||r.status);}
+  }catch(x){alert('Save failed');}
+  priKey='';peers();
 };
 [0,1].forEach(t=>$('en'+t).onchange=async e=>{
   const en=e.target.checked;

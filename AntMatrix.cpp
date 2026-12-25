@@ -29,6 +29,16 @@ uint16_t amTakenByOthers(uint8_t trx){
   return m;
 }
 
+// outputs this TRX must not take; the rest of amTakenByOthers() may be taken over
+uint16_t amBlocked(uint8_t trx){
+  uint16_t m = 0;
+  for(uint8_t t=0; t<AM_TRX; t++){
+    if(t == trx || st[t].prio > st[trx].prio) continue;
+    m |= outBit(st[t].want) | outBit(st[t].active);
+  }
+  return m;
+}
+
 // band rows matching the frequency
 static uint16_t matchRows(uint32_t hz){
   if(hz == 0) return 0;
@@ -71,16 +81,26 @@ static bool evaluate(uint8_t trx){
   s.pool = s.disabled ? 0 : poolFor(trx, rows);
   if(!sameBand) s.manual = AM_NONE;
 
-  uint16_t taken = amTakenByOthers(trx);
-  uint16_t avail = s.pool & ~taken;
+  uint16_t blocked = amBlocked(trx);
+  uint16_t avail = s.pool & ~blocked;
   int8_t want = AM_NONE;
+  int8_t lost = s.lost;
+  if(!sameBand || s.released || !(s.pool & outBit(lost))) lost = AM_NONE;
+  // own output blocked = a higher priority TRX has just taken it (equal ones never do)
+  if(sameBand && !s.released && lost == AM_NONE && (s.pool & blocked & outBit(s.want))) lost = s.want;
   if(!s.released){
     if(s.manual != AM_NONE && (avail & outBit(s.manual))){
       want = s.manual;
+      lost = AM_NONE;
     }else{
       s.manual = AM_NONE;
       if(sameBand && (avail & outBit(s.want))){
         want = s.want;                // sticky inside the band
+      }else if(lost != AM_NONE && (avail & outBit(lost))){
+        want = lost;                  // free again and nothing else held
+        lost = AM_NONE;
+      }else if(lost != AM_NONE && s.onLoss != AM_LOSS_AUTO){
+        want = (avail & outBit(s.onLoss)) ? s.onLoss : AM_NONE;
       }else{
         want = highestOut(avail);
       }
@@ -103,7 +123,7 @@ static bool evaluate(uint8_t trx){
     }
     if(ext != AM_EXT_OK){
       int8_t fb = cfg.out[want].fallback;
-      bool fbOk = (fb >= 0 && fb < AM_OUT && fb != want && !cfg.out[fb].disabled && !(taken & outBit(fb)));
+      bool fbOk = (fb >= 0 && fb < AM_OUT && fb != want && !cfg.out[fb].disabled && !(amTakenByOthers(trx) & outBit(fb)));
       active = fbOk ? fb : AM_NONE;
     }
   }else if(s.ext != AM_EXT_NONE){
@@ -111,27 +131,32 @@ static bool evaluate(uint8_t trx){
   }
 
   bool starved = (!s.released && s.pool != 0 && want == AM_NONE);
-  bool changed = (want != s.want || active != s.active || ext != s.ext || code != s.extCode || starved != s.starved);
+  bool changed = (want != s.want || active != s.active || ext != s.ext || code != s.extCode || starved != s.starved || lost != s.lost);
   s.want    = want;
   s.active  = active;
   s.ext     = ext;
   s.extCode = code;
   s.starved = starved;
+  s.lost    = lost;
   if(cancel && hk.extCancel) hk.extCancel(trx);
   if(request && hk.extRequest) hk.extRequest(trx, (uint8_t)want, (uint8_t)code);
   return changed;
 }
 
-// Evaluate 'first' TRX before the others (first come, first served), then settle
+// Evaluate 'first' TRX before the others (first come, first served), then settle.
+// Passes go from the highest priority down, so a TRX losing its output is always
+// re-evaluated after the one that took it and no output is held twice at the end.
 static void update(int first){
   uint32_t dirty = 0;
   if(first >= 0 && evaluate(first)) dirty |= (1u << first);
   for(uint8_t pass=0; pass<=AM_TRX; pass++){
     bool any = false;
-    for(uint8_t t=0; t<AM_TRX; t++){
-      if(evaluate(t)){
-        dirty |= (1u << t);
-        any = true;
+    for(uint8_t p=1; p<=AM_TRX; p++){
+      for(uint8_t t=0; t<AM_TRX; t++){
+        if(st[t].prio == p && evaluate(t)){
+          dirty |= (1u << t);
+          any = true;
+        }
       }
     }
     if(!any) break;
@@ -216,6 +241,9 @@ void amInit(const AmHooks& hooks){
     st[t].active  = AM_NONE;
     st[t].manual  = AM_NONE;
     st[t].extCode = -1;
+    st[t].prio    = 1;
+    st[t].onLoss  = AM_LOSS_AUTO;
+    st[t].lost    = AM_NONE;
   }
   amLoadDefaults(cfg);
   int8_t a[AM_TRX];
@@ -252,7 +280,7 @@ bool amSelect(uint8_t trx, int8_t out){
     return true;
   }
   if(out < 0 || out >= AM_OUT || s.disabled) return false;
-  if(!(s.pool & outBit(out)) || (amTakenByOthers(trx) & outBit(out))) return false;
+  if(!(s.pool & outBit(out)) || (amBlocked(trx) & outBit(out))) return false;
   s.released = false;
   s.manual   = out;
   update(trx);
@@ -265,6 +293,14 @@ void amSetEnabled(uint8_t trx, bool en){
   st[trx].manual   = AM_NONE;
   update(trx);
   if(hk.changed) hk.changed(trx);
+}
+
+bool amSetPriority(uint8_t trx, uint8_t prio, int8_t onLoss){
+  if(trx >= AM_TRX || prio < 1 || prio > AM_TRX || onLoss < AM_LOSS_AUTO || onLoss >= AM_OUT) return false;
+  st[trx].prio   = prio;
+  st[trx].onLoss = onLoss;
+  update(-1);
+  return true;
 }
 
 void amExtResult(uint8_t trx, bool ok){

@@ -37,6 +37,7 @@ background:radial-gradient(circle at top,rgba(40,86,146,.3),transparent 30%),lin
 .pb.act{background:#003a00;border-color:#2f7a2f;color:var(--green)}
 .pb.wait{background:#3a2a00;border-color:#7a5a1f;color:var(--orange)}
 .pb.tkn{background:#2a0000;color:#aa5555;cursor:not-allowed}
+.pb.low{border-color:var(--orange)}
 .btn{padding:5px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);font-weight:700;cursor:pointer;font-size:13px}
 .btn.pri{background:#12345a;border-color:#2c4f77;color:var(--accent)}
 .btn:disabled{opacity:.4;cursor:default}
@@ -100,6 +101,7 @@ const char AM_PAGE_BODY[] PROGMEM = R"AM(<span id="conn" class="topbar-fw"></spa
     <span class="sw" style="background:#3a2a00"></span>waiting for external confirmation
     <span class="sw" style="background:var(--blue)"></span>held by another TRX<br>
     Rows are shared by all TRX, checkboxes are per TRX (tabs). The highest free output wins, lower ones are backup.
+    A TRX with higher priority (<i>Setup</i>) takes over outputs held by a lower one.
     DIN: for outputs with <i>Ext confirm</i> the checked bits 0&ndash;7 are sent to the DIN band-switch (bit 0 = first DIN input);
     <i>use</i> unchecked = output not usable in that band, all bits off = all DIN relays off.
   </div>
@@ -213,7 +215,7 @@ $('bDef').onclick=()=>{if(confirm('Load default table into the form? Nothing cha
 
 let cardsKey='';
 function renderCards(){
-  const key=JSON.stringify(st.t.map(s=>[s.name,s.hz,s.rows,s.pool,s.taken,s.want,s.active,s.manual,s.ext,s.rel,s.starved,s.dis,s.age>60000]))+(saved?JSON.stringify(saved.out):'');
+  const key=JSON.stringify(st.t.map(s=>[s.name,s.hz,s.rows,s.pool,s.taken,s.blk,s.lost,s.want,s.active,s.manual,s.ext,s.rel,s.starved,s.dis,s.age>60000]))+(saved?JSON.stringify(saved.out):'');
   if(key!==cardsKey){cardsKey=key;buildCards();}
   st.t.forEach((s,t)=>{const a=$('age'+t);if(a)a.textContent=fmtAge(s.age);});
 }
@@ -224,6 +226,7 @@ function buildCards(){
     if(s.dis){txt='Disabled';cls='muted';}
     else if(s.rel){txt='Released';cls='muted';}
     else if(!s.hz){txt='No frequency';cls='muted';}
+    else if(s.starved&&s.lost>=0){txt=outLbl(s.lost)+' taken by higher priority TRX';cls='red';}
     else if(s.starved){txt='Collision &ndash; no free antenna';cls='red';}
     else if(s.want<0){txt='No antenna for this frequency';cls='muted';}
     else{
@@ -232,13 +235,14 @@ function buildCards(){
       if(s.ext==='ok')txt+='<span class="badge ok">confirmed</span>';
       if(s.ext==='failed')txt+='<span class="badge failed">confirmation failed</span>';
       if(s.active!==s.want)txt+=`<div class="muted" style="font-size:13px">now on ${outLbl(s.active)}</div>`;
+      if(s.lost>=0&&bit(s.blk,s.lost))txt+=`<div class="muted" style="font-size:13px">${outLbl(s.lost)} taken by higher priority TRX</div>`;
     }
     if(s.manual>=0)txt+='<span class="badge man">manual</span>';
     let pb='';
     for(let o=0;o<N;o++){
       if(!bit(s.pool,o))continue;
-      const tk=bit(s.taken,o),c=o===s.active?' act':o===s.want?' wait':tk?' tkn':'';
-      pb+=`<button class="pb${c}" data-t="${t}" data-o="${o}"${tk?' disabled title="held by another TRX"':''}>${outLbl(o)}</button>`;
+      const tk=bit(s.blk,o),low=!tk&&bit(s.taken,o),c=o===s.active?' act':o===s.want?' wait':tk?' tkn':low?' low':'';
+      pb+=`<button class="pb${c}" data-t="${t}" data-o="${o}"${tk?' disabled title="held by another TRX"':low?' title="held by lower priority TRX, click to take over"':''}>${outLbl(o)}</button>`;
     }
     const old=s.age>60000||s.dis;
     h+=`<div class="card"><div class="hdr"><span class="title">${esc(s.name)}</span><span class="muted" id="age${t}"></span></div>`+

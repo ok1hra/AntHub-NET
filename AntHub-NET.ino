@@ -33,6 +33,7 @@ HARDWARE ESP32-POE
 Changelog:
 20221029 - initial version
 20260925 - web config (AntMatrix band x output matrix per TRX, NVS), /setup page, MQTT removed
+20261225 - TRX priority: higher one takes over the antenna, preset output for the other (/setup)
 
 ToDo
 - LCD https://squareline.io/ +
@@ -65,7 +66,7 @@ Použití knihovny Wire ve verzi 2.0.0 v adresáři: /home/dan/Arduino/hardware/
 #define ETH_CLK ETH_CLOCK_GPIO17_OUT    // CLKIN pin5 | settings for ESP32 GATEWAY rev f-g
 
 //-------------------------------------------------------------------------------------------------------
-const char* REV = "20261008";
+const char* REV = "20261225";
 char hardware[] = "ANT";
 // const char* HWNAME = "IP-ROT";
 int ANT = 8;
@@ -616,6 +617,7 @@ void setup() {
    }
    amApplyConfig(amCfg);
    TrxEnabledLoad();
+   TrxPriorityLoad();
    amWebBegin(server, "<a class=\"tab\" href=\"/setup\">SETUP</a>");
    server.on("/setup",      HTTP_GET,  HttpSetupPage);
    server.on("/api/setup",  HTTP_GET,  HttpSetupGet);
@@ -625,6 +627,7 @@ void setup() {
    server.on("/api/trxsrc", HTTP_POST, HttpTrxSource);
    server.on("/api/dinsel", HTTP_POST, HttpDinSelect);
    server.on("/api/trxen",  HTTP_POST, HttpTrxEnable);
+   server.on("/api/trxprio", HTTP_POST, HttpTrxPriority);
    server.onNotFound([](){ server.send(404, "text/plain", "Not found"); });
    server.begin();
 
@@ -1797,6 +1800,27 @@ void TrxEnabledSet(int trx, bool en){
   Prn(1, "TRX"+String(trx+1)+(en ? " enabled" : " disabled"));
 }
 
+// TRX priority and output after a takeover (NVS "anthub" trxNprio/trxNloss), applied live
+void TrxPriorityLoad(){
+  Preferences p;
+  if(!p.begin(HOST_NVS_NS, true)) return;
+  amSetPriority(0, p.getUChar("trx1prio", 1), p.getChar("trx1loss", AM_LOSS_AUTO));
+  amSetPriority(1, p.getUChar("trx2prio", 1), p.getChar("trx2loss", AM_LOSS_AUTO));
+  p.end();
+}
+
+bool TrxPrioritySet(int trx, uint8_t prio, int8_t loss){
+  Preferences p;
+  if(!p.begin(HOST_NVS_NS, false)) return false;
+  bool ok = p.putUChar(trx==0 ? "trx1prio" : "trx2prio", prio)
+         && p.putChar(trx==0 ? "trx1loss" : "trx2loss", loss);
+  p.end();
+  if(!ok || !amSetPriority(trx, prio, loss)) return false;
+  Prn(1, "TRX"+String(trx+1)+" priority "+String(prio)+", after takeover "
+    +(loss==AM_LOSS_AUTO ? String("next free") : loss==AM_LOSS_OFF ? String("off") : "#"+String(loss+1)));
+  return true;
+}
+
 //------------------------------------------------------------------------------------
 // DIN band-switch (AntMatrix external confirmation) -------------------------------
 
@@ -2276,6 +2300,12 @@ void HttpPeersGet(){
   d["din"]  = trxnetDinName;
   JsonArray en = d["en"].to<JsonArray>();
   for(int t=0; t<2; t++) en.add(!amTrx(t).disabled);
+  JsonArray prio = d["prio"].to<JsonArray>();
+  JsonArray loss = d["loss"].to<JsonArray>();
+  for(int t=0; t<2; t++){
+    prio.add(amTrx(t).prio);
+    loss.add(amTrx(t).onLoss);
+  }
   JsonArray a = d["peers"].to<JsonArray>();
   for(int i=0; i<net.peerCount(); i++){
     const TrxPeer* p = net.peer(i);
@@ -2344,6 +2374,29 @@ void HttpTrxEnable(){
     return;
   }
   TrxEnabledSet(trx, d["en"].as<bool>());
+  JsonDocument ok;
+  ok["ok"] = true;
+  HttpJson(200, ok);
+}
+
+// {"trx":0,"prio":1,"loss":-2}, prio 1 = highest, loss -2 = next free, -1 = off, 0-15 = output
+void HttpTrxPriority(){
+  JsonDocument d;
+  if(deserializeJson(d, server.arg("plain"))){
+    HttpError("bad json");
+    return;
+  }
+  long trx  = d["trx"]  | -1L;
+  long prio = d["prio"] | 0L;
+  long loss = d["loss"] | -99L;
+  if(trx<0 || trx>1 || prio<1 || prio>AM_TRX || loss<AM_LOSS_AUTO || loss>=AM_OUT){
+    HttpError("bad trx/prio/loss");
+    return;
+  }
+  if(!TrxPrioritySet(trx, prio, loss)){
+    HttpError("NVS write failed");
+    return;
+  }
   JsonDocument ok;
   ok["ok"] = true;
   HttpJson(200, ok);

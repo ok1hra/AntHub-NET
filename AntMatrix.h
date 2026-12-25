@@ -4,7 +4,11 @@
 // holds a 16-bit output mask per TRX. For a TRX frequency the pool is the OR of the
 // masks of all matching rows minus disabled outputs. Selection rules:
 //  - the highest free output of the pool wins (low numbers act as fallback, e.g. Dummy)
-//  - an output held by another TRX is never taken (first come, first served)
+//  - an output held by a TRX of the same or higher priority is never taken (first come,
+//    first served); an output held by a lower priority TRX is taken over
+//  - a TRX that lost its output that way gets its onLoss choice (next free / off / given
+//    output of its pool) until the band changes or it is left without an output and the
+//    lost one is free again. All priorities are equal by default = no takeover.
 //  - the selection is sticky while the band (set of matching rows) does not change
 //  - manual choice (amSelect) is valid until the band changes
 //  - after every change, other TRX without an antenna are re-evaluated
@@ -26,6 +30,8 @@
 #define AM_ROWS     16    // band rows
 #define AM_NAME_LEN 11    // 10 chars + NUL
 #define AM_NONE     (-1)
+#define AM_LOSS_AUTO (-2) // onLoss: next highest free output
+#define AM_LOSS_OFF  (-1) // onLoss: no output
 
 enum AmExt : uint8_t { AM_EXT_NONE = 0, AM_EXT_PENDING, AM_EXT_OK, AM_EXT_FAILED };
 
@@ -62,6 +68,9 @@ struct AmTrx {
   bool     released;       // user released the antenna, until a different freq arrives
   bool     starved;        // pool not empty but everything held by other TRX
   bool     disabled;       // TRX input disabled by host, never gets an antenna
+  uint8_t  prio;           // 1 = highest .. AM_TRX, equal = first come, first served
+  int8_t   onLoss;         // AM_LOSS_AUTO, AM_LOSS_OFF or output 0..AM_OUT-1
+  int8_t   lost;           // output taken over by a higher priority TRX, -1 = none
 };
 
 struct AmHooks {
@@ -80,10 +89,12 @@ void            amApplyConfig(const AmConfig& cfg);    // copy + re-evaluate all
 void            amSetFreq(uint8_t trx, uint32_t hz);
 bool            amSelect(uint8_t trx, int8_t out);     // AM_NONE = release
 void            amSetEnabled(uint8_t trx, bool en);    // disabled TRX keeps no antenna
+bool            amSetPriority(uint8_t trx, uint8_t prio, int8_t onLoss);  // false = bad value
 void            amExtResult(uint8_t trx, bool ok);
 const AmConfig& amConfig();
 const AmTrx&    amTrx(uint8_t trx);
-uint16_t        amTakenByOthers(uint8_t trx);          // outputs blocked for this TRX
+uint16_t        amTakenByOthers(uint8_t trx);          // outputs held by any other TRX
+uint16_t        amBlocked(uint8_t trx);                // held by TRX of same or higher priority
 const char*     amExtName(uint8_t ext);
 
 #endif
