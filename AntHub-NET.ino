@@ -187,7 +187,7 @@ WiFiUDP  trxUdp;
 TrxNet   net(trxUdp);
 bool     trxNetEnabled   = false;
 char     trxnetAntId[8]  = "01";
-char     trxnetTrx1Name[TRXNET_MAX_DEVICE_NAME] = "705.01";  // /hz source for TRX1, picked on /setup
+char     trxnetTrx1Name[TRXNET_MAX_DEVICE_NAME] = "WIF.01";  // /hz source for TRX1, picked on /setup
 char     trxnetTrx2Name[TRXNET_MAX_DEVICE_NAME] = "OI3.02";  // /hz source for TRX2, picked on /setup
 uint16_t trxnetPort      = 5683;
 // Last /hz per sender, shown in the /setup device list (filled in onTrxNetHz)
@@ -202,7 +202,7 @@ HzSrc hzSrc[HZ_SRC_MAX];
 // from eviction when the peer table (TRXNET_MAX_PEERS) fills — the stalest
 // non-priority peer is dropped instead. Configured on /setup (NVS), see
 // TrxNet::setPriorityPrefixes().
-char        trxnetPrio[2][8]  = { "OI3", "705" };
+char        trxnetPrio[2][8]  = { "OI3", "WIF" };
 const char* trxnetPrioPtr[2]  = { trxnetPrio[0], trxnetPrio[1] };
 
 // --- DIN band-switch = AntMatrix external confirmation -------------------------
@@ -2294,7 +2294,7 @@ void HttpPeersGet(){
   HttpJson(200, d);
 }
 
-// {"trx":0,"name":"705.01"}, empty name = no source
+// {"trx":0,"name":"WIF.01"}, empty name = no source
 void HttpTrxSource(){
   JsonDocument d;
   char name[TRXNET_MAX_DEVICE_NAME];
