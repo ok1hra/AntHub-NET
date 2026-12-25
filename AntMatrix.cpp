@@ -94,11 +94,11 @@ static bool evaluate(uint8_t trx){
       lost = AM_NONE;
     }else{
       s.manual = AM_NONE;
-      if(sameBand && (avail & outBit(s.want))){
-        want = s.want;                // sticky inside the band
-      }else if(lost != AM_NONE && (avail & outBit(lost))){
-        want = lost;                  // free again and nothing else held
+      if(lost != AM_NONE && (avail & outBit(lost))){
+        want = lost;                  // free again, return from the onLoss output
         lost = AM_NONE;
+      }else if(sameBand && (avail & outBit(s.want))){
+        want = s.want;                // sticky inside the band
       }else if(lost != AM_NONE && s.onLoss != AM_LOSS_AUTO){
         want = (avail & outBit(s.onLoss)) ? s.onLoss : AM_NONE;
       }else{
@@ -191,7 +191,7 @@ void amLoadDefaults(AmConfig& c){
     c.out[o].fallback = AM_NONE;
   }
   for(uint8_t t=0; t<AM_TRX; t++){
-    snprintf(c.trxName[t], AM_NAME_LEN, "TRX%d", t+1);
+    snprintf(c.trxName[t], AM_TRX_NAME_LEN, "TRX%d", t+1);
   }
   if(hk.defaults) hk.defaults(c);
 }
@@ -224,7 +224,7 @@ bool amValidate(const AmConfig& c, const char** err){
     }
   }
   for(uint8_t t=0; t<AM_TRX; t++){
-    if(!memchr(c.trxName[t], 0, AM_NAME_LEN)){
+    if(!memchr(c.trxName[t], 0, AM_TRX_NAME_LEN)){
       snprintf(buf, sizeof(buf), "TRX %d: name too long", t+1);
       *err = buf;
       return false;

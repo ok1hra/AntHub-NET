@@ -7,8 +7,9 @@
 //  - an output held by a TRX of the same or higher priority is never taken (first come,
 //    first served); an output held by a lower priority TRX is taken over
 //  - a TRX that lost its output that way gets its onLoss choice (next free / off / given
-//    output of its pool) until the band changes or it is left without an output and the
-//    lost one is free again. All priorities are equal by default = no takeover.
+//    output of its pool) and returns to the lost output as soon as it is free again,
+//    unless its band changes or another output is chosen manually meanwhile.
+//    All priorities are equal by default = no takeover.
 //  - the selection is sticky while the band (set of matching rows) does not change
 //  - manual choice (amSelect) is valid until the band changes
 //  - after every change, other TRX without an antenna are re-evaluated
@@ -28,7 +29,8 @@
 #endif
 #define AM_OUT      16    // outputs (antennas), fits uint16_t mask
 #define AM_ROWS     16    // band rows
-#define AM_NAME_LEN 11    // 10 chars + NUL
+#define AM_NAME_LEN 11    // output name, 10 chars + NUL
+#define AM_TRX_NAME_LEN 17 // TRX name, 16 chars + NUL
 #define AM_NONE     (-1)
 #define AM_LOSS_AUTO (-2) // onLoss: next highest free output
 #define AM_LOSS_OFF  (-1) // onLoss: no output
@@ -52,7 +54,7 @@ struct AmOut {
 struct AmConfig {
   AmRow rows[AM_ROWS];
   AmOut out[AM_OUT];
-  char  trxName[AM_TRX][AM_NAME_LEN];
+  char  trxName[AM_TRX][AM_TRX_NAME_LEN];
 };
 
 struct AmTrx {

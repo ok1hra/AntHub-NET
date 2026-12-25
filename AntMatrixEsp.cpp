@@ -7,7 +7,14 @@
 #include "AntMatrixPage.h"
 
 #define AM_NVS_NS   "antmx"
-#define AM_CFG_VER  1
+#define AM_CFG_VER  2
+
+// stored config ver 1: TRX names had 10 chars, everything else is the same
+struct AmConfigV1 {
+  AmRow rows[AM_ROWS];
+  AmOut out[AM_OUT];
+  char  trxName[AM_TRX][11];
+};
 
 static WebServer*  amSrv = nullptr;
 static const char* amNav = nullptr;
@@ -16,9 +23,21 @@ static const char* amNav = nullptr;
 bool amStoreLoad(AmConfig& cfg){
   Preferences p;
   if(!p.begin(AM_NVS_NS, true)) return false;   // namespace does not exist yet
-  bool ok = p.getUChar("ver", 0) == AM_CFG_VER
-         && p.getBytesLength("cfg") == sizeof(AmConfig)
-         && p.getBytes("cfg", &cfg, sizeof(AmConfig)) == sizeof(AmConfig);
+  uint8_t ver = p.getUChar("ver", 0);
+  size_t  len = p.getBytesLength("cfg");
+  bool ok = false;
+  if(ver == AM_CFG_VER && len == sizeof(AmConfig)){
+    ok = p.getBytes("cfg", &cfg, sizeof(AmConfig)) == sizeof(AmConfig);
+  }else if(ver == 1 && len == sizeof(AmConfigV1)){
+    AmConfigV1 old;                   // converted in RAM, stored as ver 2 by the next save
+    ok = p.getBytes("cfg", &old, sizeof(old)) == sizeof(old);
+    if(ok){
+      memset(&cfg, 0, sizeof(cfg));
+      memcpy(cfg.rows, old.rows, sizeof(cfg.rows));
+      memcpy(cfg.out, old.out, sizeof(cfg.out));
+      for(uint8_t t=0; t<AM_TRX; t++) strlcpy(cfg.trxName[t], old.trxName[t], sizeof(old.trxName[t]));
+    }
+  }
   p.end();
   const char* err;
   return ok && amValidate(cfg, &err);
@@ -127,9 +146,9 @@ static bool amGetInt(JsonVariantConst v, long lo, long hi, long& out){
   return out >= lo && out <= hi;
 }
 
-static bool amGetName(JsonVariantConst v, char* dst){
+static bool amGetName(JsonVariantConst v, char* dst, size_t size){
   const char* s = v | "";
-  if(strlen(s) >= AM_NAME_LEN) return false;
+  if(strlen(s) >= size) return false;
   strcpy(dst, s);
   return true;
 }
@@ -167,14 +186,14 @@ static void amHandleConfigPost(){
   }
   for(uint8_t o=0; o<AM_OUT; o++){
     JsonObjectConst j = out[o];
-    if(!amGetName(j["name"], c.out[o].name)){ amSendError(400, "output name too long"); return; }
+    if(!amGetName(j["name"], c.out[o].name, sizeof(c.out[o].name))){ amSendError(400, "output name too long"); return; }
     c.out[o].disabled   = j["dis"] | false;
     c.out[o].extConfirm = j["ext"] | false;
     if(!amGetInt(j["fb"], AM_NONE, AM_OUT-1, v)){ amSendError(400, "bad fallback"); return; }
     c.out[o].fallback = v;
   }
   for(uint8_t t=0; t<AM_TRX; t++){
-    if(!amGetName(tn[t], c.trxName[t])){ amSendError(400, "TRX name too long"); return; }
+    if(!amGetName(tn[t], c.trxName[t], sizeof(c.trxName[t]))){ amSendError(400, "TRX name too long"); return; }
   }
   const char* err;
   if(!amValidate(c, &err)){

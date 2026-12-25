@@ -34,6 +34,7 @@ Changelog:
 20221029 - initial version
 20260925 - web config (AntMatrix band x output matrix per TRX, NVS), /setup page, MQTT removed
 20261225 - TRX priority: higher one takes over the antenna, preset output for the other (/setup)
+20261225b - TRX returns to its antenna when the higher priority TRX frees it, TRX name up to 16 chars
 
 ToDo
 - LCD https://squareline.io/ +
@@ -66,7 +67,7 @@ Použití knihovny Wire ve verzi 2.0.0 v adresáři: /home/dan/Arduino/hardware/
 #define ETH_CLK ETH_CLOCK_GPIO17_OUT    // CLKIN pin5 | settings for ESP32 GATEWAY rev f-g
 
 //-------------------------------------------------------------------------------------------------------
-const char* REV = "20261225";
+const char* REV = "20261225b";
 char hardware[] = "ANT";
 // const char* HWNAME = "IP-ROT";
 int ANT = 8;

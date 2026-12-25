@@ -41,7 +41,7 @@ const char SETUP_PAGE[] PROGMEM = R"SP(<!DOCTYPE html>
   <div class="wrap"><table class="mx pri"><thead><tr><th>TRX</th><th>Priority</th><th>When its antenna is taken over</th></tr></thead>
   <tbody id="pri"></tbody></table></div>
   <div class="muted" style="font-size:12px;margin-top:8px">TRX with higher priority takes over an antenna held by a lower one. Same priority = first come, first served, nobody takes over.<br>
-  The TRX that lost its antenna gets the output selected here. An output not allowed in the current band, or not free, means no antenna.</div>
+  The TRX that lost its antenna gets the output selected here and returns as soon as its antenna is free again (unless it changed band or another output was chosen manually). An output not allowed in the current band, or not free, means no antenna.</div>
 </section>
 <section class="card">
   <div class="hdr"><div class="title">TrxNet devices</div><span class="muted" style="font-size:12px">frequency source and DIN band-switch &ndash; applied immediately</span></div>

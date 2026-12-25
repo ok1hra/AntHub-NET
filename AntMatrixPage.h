@@ -165,7 +165,7 @@ function dinCell(code,i){
 function renderTabs(){
   let h='';
   for(let t=0;t<cfg.trx;t++)h+=`<button class="tabb${t===tab?' on':''}" data-t="${t}">${esc(cfg.trxName[t])}</button>`;
-  h+=`<label class="muted">TRX name <input id="tn" maxlength="10" value="${esc(cfg.trxName[tab])}"></label>`;
+  h+=`<label class="muted">TRX name <input id="tn" maxlength="16" value="${esc(cfg.trxName[tab])}"></label>`;
   $('tabs').innerHTML=h;
 }
 
