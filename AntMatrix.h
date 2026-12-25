@@ -70,6 +70,7 @@ struct AmTrx {
   bool     released;       // user released the antenna, until a different freq arrives
   bool     starved;        // pool not empty but everything held by other TRX
   bool     disabled;       // TRX input disabled by host, never gets an antenna
+  bool     offline;        // frequency source is gone, no antenna until it is back
   uint8_t  prio;           // 1 = highest .. AM_TRX, equal = first come, first served
   int8_t   onLoss;         // AM_LOSS_AUTO, AM_LOSS_OFF or output 0..AM_OUT-1
   int8_t   lost;           // output taken over by a higher priority TRX, -1 = none
@@ -91,6 +92,7 @@ void            amApplyConfig(const AmConfig& cfg);    // copy + re-evaluate all
 void            amSetFreq(uint8_t trx, uint32_t hz);
 bool            amSelect(uint8_t trx, int8_t out);     // AM_NONE = release
 void            amSetEnabled(uint8_t trx, bool en);    // disabled TRX keeps no antenna
+void            amSetOnline(uint8_t trx, bool on);     // offline TRX keeps frequency, not antenna
 bool            amSetPriority(uint8_t trx, uint8_t prio, int8_t onLoss);  // false = bad value
 void            amExtResult(uint8_t trx, bool ok);
 const AmConfig& amConfig();

@@ -78,7 +78,7 @@ static bool evaluate(uint8_t trx){
   uint16_t rows = matchRows(s.hz);
   bool sameBand = (rows != 0 && rows == s.rows);
   s.rows = rows;
-  s.pool = s.disabled ? 0 : poolFor(trx, rows);
+  s.pool = (s.disabled || s.offline) ? 0 : poolFor(trx, rows);
   if(!sameBand) s.manual = AM_NONE;
 
   uint16_t blocked = amBlocked(trx);
@@ -291,6 +291,13 @@ void amSetEnabled(uint8_t trx, bool en){
   if(trx >= AM_TRX || st[trx].disabled == !en) return;
   st[trx].disabled = !en;
   st[trx].manual   = AM_NONE;
+  update(trx);
+  if(hk.changed) hk.changed(trx);
+}
+
+void amSetOnline(uint8_t trx, bool on){
+  if(trx >= AM_TRX || st[trx].offline == !on) return;
+  st[trx].offline = !on;
   update(trx);
   if(hk.changed) hk.changed(trx);
 }

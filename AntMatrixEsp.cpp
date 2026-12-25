@@ -104,6 +104,7 @@ static void amHandleState(){
     o["rel"]     = s.released;
     o["starved"] = s.starved;
     o["dis"]     = s.disabled;
+    o["off"]     = s.offline;
   }
   amSendJson(200, d);
 }

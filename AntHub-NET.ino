@@ -35,6 +35,7 @@ Changelog:
 20260925 - web config (AntMatrix band x output matrix per TRX, NVS), /setup page, MQTT removed
 20261225 - TRX priority: higher one takes over the antenna, preset output for the other (/setup)
 20261225b - TRX returns to its antenna when the higher priority TRX frees it, TRX name up to 16 chars
+20261225c - TRX silent on TrxNet and not answering a probe = off, its antenna is released until it is back
 
 ToDo
 - LCD https://squareline.io/ +
@@ -67,7 +68,7 @@ Použití knihovny Wire ve verzi 2.0.0 v adresáři: /home/dan/Arduino/hardware/
 #define ETH_CLK ETH_CLOCK_GPIO17_OUT    // CLKIN pin5 | settings for ESP32 GATEWAY rev f-g
 
 //-------------------------------------------------------------------------------------------------------
-const char* REV = "20261225b";
+const char* REV = "20261225c";
 char hardware[] = "ANT";
 // const char* HWNAME = "IP-ROT";
 int ANT = 8;
@@ -206,6 +207,20 @@ HzSrc hzSrc[HZ_SRC_MAX];
 // TrxNet::setPriorityPrefixes().
 char        trxnetPrio[2][8]  = { "OI3", "WIF" };
 const char* trxnetPrioPtr[2]  = { trxnetPrio[0], trxnetPrio[1] };
+
+// --- TRX source watch (TrxWatch) -----------------------------------------------
+// Every TrxNet device announces itself each TRXNET_ANNOUNCE_MS. When the source of a
+// TRX misses that, ask once with a PROBE; no answer = TRX is off and its antenna is
+// released until the device is heard again (announce, probe or /hz).
+const unsigned long TRX_SILENT_MS = TRXNET_ANNOUNCE_MS + 5000;
+const unsigned long TRX_REPLY_MS  = 3000;   // wait for the answer to PROBE
+struct TrxWatchState {
+  uint32_t heard;    // millis() the source was last heard
+  uint32_t probed;   // millis() of PROBE
+  bool     probing;  // PROBE sent, waiting for the answer
+  bool     otherPort;// listens outside the network port = does not hear our PROBE
+};
+TrxWatchState trxWatch[2];
 
 // --- DIN band-switch = AntMatrix external confirmation -------------------------
 // Outputs with "Ext confirm" (default #9, multiband vertical) sit behind a remote
@@ -640,6 +655,7 @@ void setup() {
 void loop() {
   server.handleClient();
   if (trxNetEnabled) net.loop();
+  if (trxNetEnabled) TrxWatch();
   if (trxNetEnabled) DinBandLoop();
   Telnet();
   CLI();
@@ -750,6 +766,8 @@ void LcdTrx(int trx, int y){
     }
   }else if(s.disabled){
     tft.print("disabled");
+  }else if(s.offline){
+    tft.print("offline");
   }else if(s.starved){
     tft.setTextColor(ILI9341_RED);
     tft.print("busy");
@@ -1731,11 +1749,64 @@ void onTrxNetHz(const char* from, const uint8_t* data, size_t len) {
   HzSrcNote(from, freq);
   if (strcmp(from, trxnetTrx1Name) == 0) {
     if (EnableSerialDebug > 0) { Prn(0, "TrxNet /hz TRX1 "); Prn(1, String(freq)); }
+    trxWatch[0].heard = millis();
     amSetFreq(0, freq);
   } else if (strcmp(from, trxnetTrx2Name) == 0) {
     if (EnableSerialDebug > 0) { Prn(0, "TrxNet /hz TRX2 "); Prn(1, String(freq)); }
+    trxWatch[1].heard = millis();
     amSetFreq(1, freq);
   }
+}
+
+// Release the antenna of a TRX whose source went silent, see TrxWatchState
+void TrxWatch(){
+  for(int t=0; t<2; t++){
+    TrxWatchState& w = trxWatch[t];
+    const char* name = t==0 ? trxnetTrx1Name : trxnetTrx2Name;
+    if(!name[0]){                     // no source, frequency is 0 anyway
+      TrxWatchReset(t);
+      continue;
+    }
+    for(int i=0; i<net.peerCount(); i++){
+      const TrxPeer* p = net.peer(i);
+      if(!p || strcmp(p->name, name)!=0) continue;
+      if((int32_t)(p->lastSeen - w.heard) > 0) w.heard = p->lastSeen;
+      w.otherPort = p->port != trxnetPort;
+      break;
+    }
+    // our own link is down: silence says nothing about the TRX, keep its state
+    if(!eth_connected){
+      if(!amTrx(t).offline) w.heard = millis();
+      w.probing = false;
+      continue;
+    }
+    uint32_t now = millis();
+    if(now - w.heard < (w.otherPort ? TRXNET_PEER_TIMEOUT_MS : TRX_SILENT_MS)){
+      w.probing = false;
+      if(amTrx(t).offline){
+        amSetOnline(t, true);
+        Prn(1, "TRX"+String(t+1)+" "+String(name)+" is back");
+      }
+    }else if(amTrx(t).offline){
+      w.heard = now - TRXNET_PEER_TIMEOUT_MS;   // keep it recent, millis() wraps
+    }else if(!w.probing){
+      w.probing = true;
+      w.probed  = now;
+      net.probe();
+      if(EnableSerialDebug > 0) Prn(1, "TRX"+String(t+1)+" "+String(name)+" silent, probe");
+    }else if(now - w.probed >= TRX_REPLY_MS){
+      w.probing = false;
+      amSetOnline(t, false);
+      Prn(1, "TRX"+String(t+1)+" "+String(name)+" offline, antenna released");
+    }
+  }
+}
+
+// Start watching from now (source changed)
+void TrxWatchReset(int trx){
+  trxWatch[trx] = {};
+  trxWatch[trx].heard = millis();
+  amSetOnline(trx, true);
 }
 
 // Remember last /hz of a sender (reuses its slot, else the oldest one)
@@ -1779,6 +1850,7 @@ void TrxSourceSet(int trx, const char* name){
   // take over the last known frequency of the new source, 0 = wait for its /hz
   const HzSrc* h = name[0] ? HzSrcFind(name) : nullptr;
   amSetFreq(trx, h ? h->hz : 0);
+  TrxWatchReset(trx);
   Prn(1, "TRX"+String(trx+1)+" source "+String(name[0] ? name : "none"));
 }
 
@@ -2316,6 +2388,8 @@ void HttpPeersGet(){
     o["ip"]   = p->ip.toString();
     o["port"] = p->port;
     o["seen"] = now - p->lastSeen;
+    if((strcmp(p->name, trxnetTrx1Name)==0 && amTrx(0).offline)
+    || (strcmp(p->name, trxnetTrx2Name)==0 && amTrx(1).offline)) o["off"] = true;
     const HzSrc* h = HzSrcFind(p->name);
     if(h){
       o["hz"]    = h->hz;

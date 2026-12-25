@@ -215,7 +215,7 @@ $('bDef').onclick=()=>{if(confirm('Load default table into the form? Nothing cha
 
 let cardsKey='';
 function renderCards(){
-  const key=JSON.stringify(st.t.map(s=>[s.name,s.hz,s.rows,s.pool,s.taken,s.blk,s.lost,s.want,s.active,s.manual,s.ext,s.rel,s.starved,s.dis,s.age>60000]))+(saved?JSON.stringify(saved.out):'');
+  const key=JSON.stringify(st.t.map(s=>[s.name,s.hz,s.rows,s.pool,s.taken,s.blk,s.lost,s.want,s.active,s.manual,s.ext,s.rel,s.starved,s.dis,s.off,s.age>60000]))+(saved?JSON.stringify(saved.out):'');
   if(key!==cardsKey){cardsKey=key;buildCards();}
   st.t.forEach((s,t)=>{const a=$('age'+t);if(a)a.textContent=fmtAge(s.age);});
 }
@@ -224,6 +224,7 @@ function buildCards(){
   st.t.forEach((s,t)=>{
     let txt,cls='';
     if(s.dis){txt='Disabled';cls='muted';}
+    else if(s.off){txt='Offline &ndash; antenna released';cls='muted';}
     else if(s.rel){txt='Released';cls='muted';}
     else if(!s.hz){txt='No frequency';cls='muted';}
     else if(s.starved&&s.lost>=0){txt=outLbl(s.lost)+' taken by higher priority TRX';cls='red';}
@@ -244,10 +245,10 @@ function buildCards(){
       const tk=bit(s.blk,o),low=!tk&&bit(s.taken,o),c=o===s.active?' act':o===s.want?' wait':tk?' tkn':low?' low':'';
       pb+=`<button class="pb${c}" data-t="${t}" data-o="${o}"${tk?' disabled title="held by another TRX"':low?' title="held by lower priority TRX, click to take over"':''}>${outLbl(o)}</button>`;
     }
-    const old=s.age>60000||s.dis;
+    const old=s.age>60000||s.dis||s.off;
     h+=`<div class="card"><div class="hdr"><span class="title">${esc(s.name)}</span><span class="muted" id="age${t}"></span></div>`+
        `<div class="freq${old?' old':''}">${fmtHz(s.hz)}</div><div class="st ${cls}">${txt}</div>`+
-       (s.dis?'</div>':`<div class="pool">${pb||'<span class="muted">No antenna allowed for this frequency</span>'}</div>`+
+       (s.dis||s.off?'</div>':`<div class="pool">${pb||'<span class="muted">No antenna allowed for this frequency</span>'}</div>`+
        `<button class="btn" data-rel="${t}"${s.rel||!s.hz?' disabled':''}>Release</button></div>`);
   });
   $('cards').innerHTML=h;
